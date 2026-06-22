@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="slides-format" content="viewport">
+    <title>Cycle de vie d'une application web en production — Soutenance ESIEA 2026</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+
+    <style type="text/tailwindcss">
+        @theme {
+            --color-bg:           #151d34;
+            --color-bg-deep:      #0e1326;
+            --color-surface:      #1e2a4a;
+            --color-text:         #FDF8F1;
+            --color-text-secondary: #c8d4e8;
+            --color-text-muted:   #8899bb;
+            --color-accent-1:     #36A9E1;
+            --color-accent-2:     #F59E00;
+            --color-accent-3:     #FDF8F1;
+            --color-glass-bg:     rgba(255,255,255,0.06);
+            --color-glass-border: rgba(54,169,225,0.18);
+            --color-vignette:     rgba(0,0,0,0.45);
+            --font-display:       'Playfair Display', Georgia, serif;
+            --font-body:          'DM Sans', system-ui, sans-serif;
+        }
+    </style>
+
+    <style>
+        /* ==========================================
+           DECK NAVIGATION
+           ========================================== */
+        :root {
+            --color-bg: #151d34;
+            --color-text: #FDF8F1;
+            --glow-color-rgb: 54,169,225;
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        html, body { background: var(--color-bg); margin: 0; }
+        body {
+            font-family: 'DM Sans', system-ui, sans-serif;
+            color: var(--color-text);
+            overflow: hidden; height: 100vh; width: 100vw;
+        }
+        .deck { width: 100vw; height: 100vh; position: relative; }
+        .slide {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--color-bg);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            opacity: 0; transform: scale(0.96);
+            transition: opacity 0.65s ease, transform 0.65s ease;
+            pointer-events: none; overflow: hidden;
+        }
+        .slide.active { opacity: 1; transform: scale(1); pointer-events: all; }
+        .slide > .content {
+            position: relative; z-index: 2;
+            width: 100%; max-width: 1100px;
+            padding: clamp(1.2rem, 3.5vw, 3.5rem);
+        }
+        .nav-controls {
+            position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+            display: flex; align-items: center; gap: 14px; z-index: 100;
+            background: rgba(21,29,52,0.85); backdrop-filter: blur(12px);
+            padding: 9px 22px; border-radius: 40px;
+            border: 1px solid rgba(54,169,225,0.25);
+        }
+        .nav-btn {
+            width: 38px; height: 38px; border: none;
+            background: rgba(54,169,225,0.12); color: #36A9E1;
+            border-radius: 50%; font-size: 1.2rem; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: background 0.25s;
+        }
+        .nav-btn:hover { background: rgba(54,169,225,0.28); }
+        .slide-dots { display: flex; gap: 7px; }
+        .slide-dots .dot {
+            width: 9px; height: 9px; border-radius: 50%;
+            background: rgba(54,169,225,0.25); cursor: pointer;
+            transition: background 0.3s, transform 0.3s;
+        }
+        .slide-dots .dot.active { background: #36A9E1; transform: scale(1.35); }
+        .slide-counter { font-size: 0.78rem; color: #8899bb; min-width: 38px; text-align: center; }
+        .reveal { opacity: 0; transform: translateY(18px); }
+
+        /* ==========================================
+           CUSTOM CSS
+           ========================================== */
+        .text-glow { text-shadow: 0 0 22px rgba(54,169,225,0.55), 0 0 44px rgba(54,169,225,0.2); }
+        .amber-glow { text-shadow: 0 0 22px rgba(245,158,0,0.6), 0 0 44px rgba(245,158,0,0.25); }
+        @keyframes float-slow {
+            0%   { transform: translate(0,0) scale(1); }
+            25%  { transform: translate(55px,-45px) scale(1.1); }
+            50%  { transform: translate(-40px,38px) scale(0.92); }
+            75%  { transform: translate(48px,20px) scale(1.07); }
+            100% { transform: translate(0,0) scale(1); }
+        }
+        @keyframes float-drift {
+            0%   { transform: translate(0,0) scale(1) rotate(0deg); }
+            33%  { transform: translate(-48px,-55px) scale(1.14) rotate(3deg); }
+            66%  { transform: translate(38px,28px) scale(0.9) rotate(-2deg); }
+            100% { transform: translate(0,0) scale(1) rotate(0deg); }
+        }
+        @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-13px); } }
+        @keyframes pulse-border {
+            0%,100% { box-shadow: 0 0 0 0 rgba(54,169,225,0); }
+            50%      { box-shadow: 0 0 0 4px rgba(54,169,225,0.2); }
+        }
+        .gradient-mesh { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+        .blob { position: absolute; border-radius: 50%; filter: blur(80px); animation: float-slow 11s ease-in-out infinite; }
+        .blob:nth-child(2) { animation: float-drift 15s ease-in-out infinite; }
+        .blob:nth-child(3) { animation: float-slow 19s ease-in-out infinite reverse; }
+        .blob:nth-child(4) { animation: float-drift 13s ease-in-out infinite reverse; }
+        .slide::before {
+            content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+            background-repeat: repeat; background-size: 256px 256px; opacity: 0.025; mix-blend-mode: overlay;
+        }
+        .slide::after {
+            content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+            background: radial-gradient(ellipse at center, transparent 50%, var(--color-vignette) 100%);
+        }
+        /* Bar fill */
+        .bar-fill { height: 100%; border-radius: 4px; transition: width 0.7s ease; }
+        .bar-track { height: 10px; background: rgba(54,169,225,0.12); border-radius: 6px; overflow: hidden; flex: 1; }
+        /* Timeline */
+        .timeline-line { position: absolute; left: 19px; top: 0; bottom: 0; width: 2px; background: linear-gradient(to bottom, #36A9E1, #F59E00); }
+        .timeline-dot {
+            width: 14px; height: 14px; border-radius: 50%;
+            background: #36A9E1; border: 2px solid #FDF8F1;
+            box-shadow: 0 0 10px rgba(54,169,225,0.6);
+            flex-shrink: 0; position: relative; z-index: 2;
+        }
+        /* Section pill */
+        .section-pill {
+            display: inline-block;
+            background: rgba(54,169,225,0.15);
+            border: 1px solid rgba(54,169,225,0.35);
+            color: #36A9E1;
+            padding: 4px 14px; border-radius: 20px;
+            font-size: 0.72rem; font-weight: 600;
+            letter-spacing: 0.1em; text-transform: uppercase;
+        }
+        /* Timer */
+        #timer-display {
+            position: fixed; top: 18px; right: 24px; z-index: 200;
+            background: rgba(21,29,52,0.85); backdrop-filter: blur(12px);
+            border: 1px solid rgba(54,169,225,0.25);
+            border-radius: 10px; padding: 6px 14px;
+            font-size: 0.82rem; color: #36A9E1; font-family: 'DM Sans', sans-serif;
+            display: flex; align-items: center; gap: 8px; cursor: pointer;
+        }
+        #timer-display.warning { color: #F59E00; border-color: rgba(245,158,0,0.4); }
+        #timer-display.critical { color: #ff6b6b; border-color: rgba(255,107,107,0.4); animation: pulse-border 1s infinite; }
+        /* Note de temps */
+        .time-badge {
+            display: inline-flex; align-items: center; gap: 5px;
+            background: rgba(245,158,0,0.12);
+            border: 1px solid rgba(245,158,0,0.3);
+            color: #F59E00;
+            font-size: 0.68rem; font-weight: 600;
+            padding: 3px 10px; border-radius: 20px;
+            letter-spacing: 0.06em;
+        }
+        /* Slide section banner */
+        .slide-section-banner {
+            position: absolute; top: 0; left: 0; right: 0; z-index: 3;
+            height: 4px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.2s !important; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- Timer visible -->
+<div id="timer-display" onclick="toggleTimer()" title="Cliquer pour démarrer/arrêter">
+    ⏱ <span id="timer-text">25:00</span> <span style="font-size:0.65rem;opacity:0.6">▶</span>
+</div>
+
+<div class="mouse-spotlight" style="position:fixed;inset:0;z-index:99;pointer-events:none;"></div>
+
+<div class="deck">
+
+    <!-- ════════════════════════════════════════
+         SLIDE 1 — COUVERTURE
+         ════════════════════════════════════════ -->
+    <div class="slide slide-1 active" data-slide="1">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:520px;height:520px;top:-120px;right:-100px;background:#36A9E1;opacity:0.13;"></div>
+            <div class="blob" style="width:340px;height:340px;bottom:-80px;left:-70px;background:#F59E00;opacity:0.10;"></div>
+            <div class="blob" style="width:220px;height:220px;top:42%;left:12%;background:#36A9E1;opacity:0.07;"></div>
+        </div>
+        <canvas class="particle-canvas" style="position:absolute;inset:0;z-index:1;"></canvas>
+        <div class="content text-center" style="max-width:900px;">
+            <!-- Logo ESIEA en texte stylisé -->
+            <div class="reveal" style="margin-bottom:1.5rem;">
+                <div style="display:inline-flex;align-items:center;gap:12px;background:rgba(54,169,225,0.1);border:1px solid rgba(54,169,225,0.3);padding:8px 22px;border-radius:30px;">
+                    <div style="width:10px;height:10px;background:#36A9E1;border-radius:50%;"></div>
+                    <span style="font-size:0.78rem;letter-spacing:0.2em;text-transform:uppercase;color:#36A9E1;font-weight:600;">Mission de Fin d'Études · ESIEA 2025–2026</span>
+                    <div style="width:10px;height:10px;background:#F59E00;border-radius:50%;"></div>
+                </div>
+            </div>
+            <h1 class="font-display reveal" style="font-size:clamp(2.2rem,5.2vw,4.2rem);font-weight:900;line-height:1.12;margin-bottom:1rem;background:linear-gradient(135deg,#36A9E1,#FDF8F1,#F59E00);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;">
+                Cycle de vie<br>d'une application web<br><em>en production</em>
+            </h1>
+            <p class="reveal" style="font-size:clamp(0.85rem,1.3vw,1.1rem);color:#8899bb;letter-spacing:0.16em;text-transform:uppercase;margin-bottom:2rem;">
+                Portail Compte Candidat · ANFSI / 2SIRHGN · Gendarmerie nationale
+            </p>
+            <div class="reveal" style="display:flex;justify-content:center;gap:32px;flex-wrap:wrap;">
+                <div style="text-align:center;">
+                    <div style="font-size:0.7rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;">Étudiant</div>
+                    <div style="font-weight:600;color:#FDF8F1;">EDIKEU Yann</div>
+                </div>
+                <div style="width:1px;background:rgba(54,169,225,0.2);"></div>
+                <div style="text-align:center;">
+                    <div style="font-size:0.7rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;">Tutrice académique</div>
+                    <div style="font-weight:600;color:#FDF8F1;">FATHI Sabrina</div>
+                </div>
+                <div style="width:1px;background:rgba(54,169,225,0.2);"></div>
+                <div style="text-align:center;">
+                    <div style="font-size:0.7rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;">Maître d'apprentissage</div>
+                    <div style="font-weight:600;color:#FDF8F1;">Lt-Col ANDRIAMANAMPISOA</div>
+                </div>
+                <div style="width:1px;background:rgba(54,169,225,0.2);"></div>
+                <div style="text-align:center;">
+                    <div style="font-size:0.7rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;">Présidente de jury</div>
+                    <div style="font-weight:600;color:#FDF8F1;">TOUIL Assia</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 2 — PLAN DE LA SOUTENANCE
+         ════════════════════════════════════════ -->
+    <div class="slide slide-2" data-slide="2">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:380px;height:380px;top:-80px;right:-60px;background:#36A9E1;opacity:0.08;"></div>
+            <div class="blob" style="width:260px;height:260px;bottom:-60px;left:-40px;background:#F59E00;opacity:0.07;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1.4rem;">
+                <span class="section-pill">Plan de la soutenance · 25 minutes</span>
+            </div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.8rem,3.5vw,2.8rem);font-weight:700;margin-bottom:1.8rem;color:#FDF8F1;">
+                Déroulement de la présentation
+            </h2>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                <div class="reveal" style="background:rgba(54,169,225,0.08);border:1px solid rgba(54,169,225,0.2);border-left:4px solid #36A9E1;border-radius:10px;padding:14px 18px;display:flex;align-items:center;gap:14px;">
+                    <div style="width:32px;height:32px;border-radius:50%;background:rgba(54,169,225,0.2);display:flex;align-items:center;justify-content:center;font-weight:700;color:#36A9E1;font-size:0.95rem;flex-shrink:0;">1</div>
+                    <div>
+                        <div style="font-weight:600;color:#FDF8F1;font-size:0.95rem;">Contexte & Problématique</div>
+                        <div style="font-size:0.72rem;color:#8899bb;margin-top:2px;">ANFSI · Compte Candidat · Enjeux</div>
+                    </div>
+                    <span class="time-badge" style="margin-left:auto;">~4 min</span>
+                </div>
+                <div class="reveal" style="background:rgba(54,169,225,0.06);border:1px solid rgba(54,169,225,0.15);border-left:4px solid #36A9E1;border-radius:10px;padding:14px 18px;display:flex;align-items:center;gap:14px;">
+                    <div style="width:32px;height:32px;border-radius:50%;background:rgba(54,169,225,0.15);display:flex;align-items:center;justify-content:center;font-weight:700;color:#36A9E1;font-size:0.95rem;flex-shrink:0;">2</div>
+                    <div>
+                        <div style="font-weight:600;color:#FDF8F1;font-size:0.95rem;">État de l'art</div>
+                        <div style="font-size:0.72rem;color:#8899bb;margin-top:2px;">HR Analytics · People Analytics · IA</div>
+                    </div>
+                    <span class="time-badge" style="margin-left:auto;">~4 min</span>
+                </div>
+                <div class="reveal" style="background:rgba(54,169,225,0.08);border:1px solid rgba(54,169,225,0.2);border-left:4px solid #F59E00;border-radius:10px;padding:14px 18px;display:flex;align-items:center;gap:14px;">
+                    <div style="width:32px;height:32px;border-radius:50%;background:rgba(245,158,0,0.2);display:flex;align-items:center;justify-content:center;font-weight:700;color:#F59E00;font-size:0.95rem;flex-shrink:0;">3</div>
+                    <div>
+                        <div style="font-weight:600;color:#FDF8F1;font-size:0.95rem;">Dimensions techniques</div>
+                        <div style="font-size:0.72rem;color:#8899bb;margin-top:2px;">Architecture · Maintenance · Sécurité</div>
+                    </div>
+                    <span class="time-badge" style="margin-left:auto;">~8 min</span>
+                </div>
+                <div class="reveal" style="background:rgba(54,169,225,0.06);border:1px solid rgba(54,169,225,0.15);border-left:4px solid #F59E00;border-radius:10px;padding:14px 18px;display:flex;align-items:center;gap:14px;">
+                    <div style="width:32px;height:32px;border-radius:50%;background:rgba(245,158,0,0.15);display:flex;align-items:center;justify-content:center;font-weight:700;color:#F59E00;font-size:0.95rem;flex-shrink:0;">4</div>
+                    <div>
+                        <div style="font-weight:600;color:#FDF8F1;font-size:0.95rem;">Dimensions humaines</div>
+                        <div style="font-size:0.72rem;color:#8899bb;margin-top:2px;">Gouvernance · Agile · REX</div>
+                    </div>
+                    <span class="time-badge" style="margin-left:auto;">~5 min</span>
+                </div>
+                <div class="reveal" style="grid-column:1/-1;background:rgba(253,248,241,0.05);border:1px solid rgba(253,248,241,0.12);border-left:4px solid #FDF8F1;border-radius:10px;padding:14px 18px;display:flex;align-items:center;gap:14px;">
+                    <div style="width:32px;height:32px;border-radius:50%;background:rgba(253,248,241,0.12);display:flex;align-items:center;justify-content:center;font-weight:700;color:#FDF8F1;font-size:0.95rem;flex-shrink:0;">5</div>
+                    <div>
+                        <div style="font-weight:600;color:#FDF8F1;font-size:0.95rem;">Bilan, limites & perspectives professionnelles</div>
+                        <div style="font-size:0.72rem;color:#8899bb;margin-top:2px;">Enseignements · Évolutions · Projet professionnel</div>
+                    </div>
+                    <span class="time-badge" style="margin-left:auto;">~4 min</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 3 — CONTEXTE (ANFSI / GENDARMERIE)
+         ════════════════════════════════════════ -->
+    <div class="slide slide-3" data-slide="3">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:420px;height:420px;top:-100px;right:-80px;background:#36A9E1;opacity:0.09;"></div>
+            <div class="blob" style="width:280px;height:280px;bottom:-70px;left:-50px;background:#F59E00;opacity:0.07;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">01 · Contexte de la mission</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.6rem,3.2vw,2.5rem);font-weight:700;margin-bottom:1.5rem;">
+                Un développeur full-stack au cœur du numérique public
+            </h2>
+            <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:20px;align-items:start;">
+                <div>
+                    <!-- Organigramme simplifié -->
+                    <div class="reveal" style="display:flex;flex-direction:column;gap:8px;">
+                        <div style="background:rgba(54,169,225,0.15);border:1px solid rgba(54,169,225,0.3);border-radius:10px;padding:11px 16px;display:flex;align-items:center;gap:10px;">
+                            <div style="font-size:1.3rem;">🏛️</div>
+                            <div><div style="font-weight:600;font-size:0.9rem;">Ministère de l'Intérieur</div><div style="font-size:0.7rem;color:#8899bb;">DGGN · Issy-les-Moulineaux</div></div>
+                        </div>
+                        <div style="margin-left:20px;width:2px;height:10px;background:linear-gradient(#36A9E1,#F59E00);"></div>
+                        <div style="background:rgba(245,158,0,0.12);border:1px solid rgba(245,158,0,0.3);border-radius:10px;padding:11px 16px;display:flex;align-items:center;gap:10px;margin-left:20px;">
+                            <div style="font-size:1.3rem;">💻</div>
+                            <div><div style="font-weight:600;font-size:0.9rem;">ANFSI</div><div style="font-size:0.7rem;color:#8899bb;">Agence du Numérique des FSI · créée 2023</div></div>
+                        </div>
+                        <div style="margin-left:40px;width:2px;height:10px;background:linear-gradient(#F59E00,#36A9E1);"></div>
+                        <div style="background:rgba(54,169,225,0.1);border:1px solid rgba(54,169,225,0.25);border-radius:10px;padding:11px 16px;display:flex;align-items:center;gap:10px;margin-left:40px;">
+                            <div style="font-size:1.3rem;">👤</div>
+                            <div><div style="font-weight:600;font-size:0.9rem;color:#36A9E1;">2SIRHGN</div><div style="font-size:0.7rem;color:#8899bb;">Section SI RH Gendarmerie · unique équipe web</div></div>
+                        </div>
+                    </div>
+                    <div class="reveal" style="margin-top:14px;padding:12px 16px;background:rgba(253,248,241,0.05);border-radius:10px;border:1px solid rgba(253,248,241,0.1);">
+                        <span style="font-size:0.78rem;color:#8899bb;">📅 En alternance depuis sept. 2024 — Développeur web full-stack</span>
+                    </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                    <div class="reveal" style="background:rgba(54,169,225,0.08);border:1px solid rgba(54,169,225,0.2);border-radius:12px;padding:16px;">
+                        <div style="font-size:0.72rem;color:#36A9E1;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:6px;">Le projet</div>
+                        <div style="font-weight:600;font-size:1rem;color:#FDF8F1;margin-bottom:4px;">Portail Compte Candidat</div>
+                        <div style="font-size:0.8rem;color:#c8d4e8;line-height:1.5;">Interface candidats externe pour le recrutement en Gendarmerie. Création de compte, dépôt de candidature, suivi de dossier.</div>
+                    </div>
+                    <div class="reveal" style="background:rgba(245,158,0,0.08);border:1px solid rgba(245,158,0,0.2);border-radius:12px;padding:16px;">
+                        <div style="font-size:0.72rem;color:#F59E00;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:6px;">Mise en production</div>
+                        <div style="font-weight:700;font-size:1.4rem;color:#F59E00;margin-bottom:2px;">Juillet 2025</div>
+                        <div style="font-size:0.78rem;color:#c8d4e8;">Suivi en production depuis · maintenance continue</div>
+                    </div>
+                    <div class="reveal" style="background:rgba(253,248,241,0.05);border:1px solid rgba(253,248,241,0.1);border-radius:12px;padding:16px;">
+                        <div style="font-size:0.72rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:6px;">Stack technique</div>
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+                            <span style="background:rgba(54,169,225,0.12);border:1px solid rgba(54,169,225,0.25);padding:3px 10px;border-radius:20px;font-size:0.72rem;color:#36A9E1;">PHP / Symfony</span>
+                            <span style="background:rgba(54,169,225,0.12);border:1px solid rgba(54,169,225,0.25);padding:3px 10px;border-radius:20px;font-size:0.72rem;color:#36A9E1;">PostgreSQL</span>
+                            <span style="background:rgba(54,169,225,0.12);border:1px solid rgba(54,169,225,0.25);padding:3px 10px;border-radius:20px;font-size:0.72rem;color:#36A9E1;">DSFR</span>
+                            <span style="background:rgba(245,158,0,0.12);border:1px solid rgba(245,158,0,0.25);padding:3px 10px;border-radius:20px;font-size:0.72rem;color:#F59E00;">GitLab / Docker</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 4 — PROBLÉMATIQUE
+         ════════════════════════════════════════ -->
+    <div class="slide slide-4" data-slide="4">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:500px;height:500px;top:-120px;left:-80px;background:#36A9E1;opacity:0.10;"></div>
+            <div class="blob" style="width:300px;height:300px;bottom:-60px;right:-50px;background:#F59E00;opacity:0.09;"></div>
+        </div>
+        <canvas class="particle-canvas-ambient" style="position:absolute;inset:0;z-index:1;"></canvas>
+        <div class="content" style="text-align:center;max-width:860px;">
+            <div class="reveal" style="margin-bottom:1.2rem;"><span class="section-pill">01 · Problématique</span></div>
+            <p class="reveal" style="font-size:0.9rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.12em;margin-bottom:1rem;">La question centrale</p>
+            <div class="reveal" style="background:rgba(54,169,225,0.07);border:2px solid rgba(54,169,225,0.3);border-radius:16px;padding:28px 36px;margin-bottom:1.8rem;">
+                <p class="font-display" style="font-size:clamp(1.1rem,2.2vw,1.7rem);font-style:italic;line-height:1.6;color:#FDF8F1;">
+                    « Comment définir et piloter le cycle de vie en production d'une application web RH dans un environnement public, en conciliant <span style="color:#36A9E1;">maintenance</span>, <span style="color:#F59E00;">évolutions fonctionnelles</span> et <span style="color:#FDF8F1;font-weight:600;">arbitrages sous contraintes institutionnelles</span> ? »
+                </p>
+            </div>
+            <div class="reveal" style="display:flex;justify-content:center;gap:20px;flex-wrap:wrap;">
+                <div style="background:rgba(54,169,225,0.1);border:1px solid rgba(54,169,225,0.25);border-radius:10px;padding:12px 20px;max-width:220px;text-align:left;">
+                    <div style="color:#36A9E1;font-weight:700;font-size:0.85rem;margin-bottom:5px;">📐 Question descriptive</div>
+                    <div style="font-size:0.78rem;color:#c8d4e8;">Que recouvre concrètement le cycle de vie en production ?</div>
+                </div>
+                <div style="background:rgba(245,158,0,0.1);border:1px solid rgba(245,158,0,0.25);border-radius:10px;padding:12px 20px;max-width:220px;text-align:left;">
+                    <div style="color:#F59E00;font-weight:700;font-size:0.85rem;margin-bottom:5px;">🔧 Question organisationnelle</div>
+                    <div style="font-size:0.78rem;color:#c8d4e8;">Selon quels critères les interventions sont-elles arbitrées ?</div>
+                </div>
+                <div style="background:rgba(253,248,241,0.06);border:1px solid rgba(253,248,241,0.15);border-radius:10px;padding:12px 20px;max-width:220px;text-align:left;">
+                    <div style="color:#FDF8F1;font-weight:700;font-size:0.85rem;margin-bottom:5px;">📊 Question complémentaire</div>
+                    <div style="font-size:0.78rem;color:#c8d4e8;">Dans quelle mesure les données candidature aident-elles la décision RH ?</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 5 — ÉTAT DE L'ART (INTRO)
+         ════════════════════════════════════════ -->
+    <div class="slide slide-5" data-slide="5">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:400px;height:400px;top:-90px;right:-70px;background:#36A9E1;opacity:0.09;"></div>
+            <div class="blob" style="width:280px;height:280px;bottom:-60px;left:-40px;background:#F59E00;opacity:0.07;"></div>
+        </div>
+        <canvas class="particle-canvas-ambient" style="position:absolute;inset:0;z-index:1;"></canvas>
+        <!-- Section divider -->
+        <div class="content" style="text-align:center;max-width:800px;">
+            <div class="reveal" style="font-size:4rem;margin-bottom:1rem;">📊</div>
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">02 · État de l'art</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(2rem,4vw,3.2rem);font-weight:700;line-height:1.2;margin-bottom:1.2rem;">
+                L'exploitation des données de candidature<br>au service de l'aide à la décision RH
+            </h2>
+            <p class="reveal" style="font-size:0.95rem;color:#c8d4e8;line-height:1.6;max-width:620px;margin:0 auto;">
+                Comment les données générées par Compte Candidat s'inscrivent-elles dans la dynamique des HR analytics et des pratiques émergentes de people analytics ?
+            </p>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 6 — HR ANALYTICS : DU REPORTING À L'IA
+         ════════════════════════════════════════ -->
+    <div class="slide slide-6" data-slide="6">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:380px;height:380px;top:-80px;right:-60px;background:#36A9E1;opacity:0.08;"></div>
+            <div class="blob" style="width:260px;height:260px;bottom:-50px;left:-40px;background:#F59E00;opacity:0.07;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">02 · État de l'art</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.5rem,3vw,2.3rem);font-weight:700;margin-bottom:1.4rem;">
+                Trois niveaux d'exploitation des données RH
+            </h2>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px;">
+                <div class="reveal" style="background:rgba(54,169,225,0.08);border:1px solid rgba(54,169,225,0.2);border-radius:12px;padding:16px;">
+                    <div style="font-size:1.8rem;margin-bottom:8px;">📈</div>
+                    <div style="font-weight:700;color:#36A9E1;font-size:0.95rem;margin-bottom:6px;">HR Analytics</div>
+                    <div style="font-size:0.8rem;color:#c8d4e8;line-height:1.5;">Indicateurs, KPI, tableaux de bord. Time-to-fill, taux de conversion, volumes de candidatures.</div>
+                    <div style="margin-top:10px;font-size:0.72rem;color:#36A9E1;font-weight:600;">→ Niveau descriptif</div>
+                </div>
+                <div class="reveal" style="background:rgba(245,158,0,0.08);border:1px solid rgba(245,158,0,0.2);border-radius:12px;padding:16px;">
+                    <div style="font-size:1.8rem;margin-bottom:8px;">🔍</div>
+                    <div style="font-weight:700;color:#F59E00;font-size:0.95rem;margin-bottom:6px;">People Analytics</div>
+                    <div style="font-size:0.8rem;color:#c8d4e8;line-height:1.5;">Vision stratégique et globale des données RH. Aide à la décision outillée, approche prédictive.</div>
+                    <div style="margin-top:10px;font-size:0.72rem;color:#F59E00;font-weight:600;">→ Niveaux diagnostique & prédictif</div>
+                </div>
+                <div class="reveal" style="background:rgba(253,248,241,0.06);border:1px solid rgba(253,248,241,0.15);border-radius:12px;padding:16px;">
+                    <div style="font-size:1.8rem;margin-bottom:8px;">🤖</div>
+                    <div style="font-weight:700;color:#FDF8F1;font-size:0.95rem;margin-bottom:6px;">IA & recrutement</div>
+                    <div style="font-size:0.8rem;color:#c8d4e8;line-height:1.5;">Tri automatisé de CV, matching profil-poste, chatbots. Mais risques de biais et exigences RGPD.</div>
+                    <div style="margin-top:10px;font-size:0.72rem;color:#8899bb;font-weight:600;">→ Encadrement CNIL obligatoire</div>
+                </div>
+            </div>
+            <!-- Conclusion état de l'art -->
+            <div class="reveal" style="background:rgba(54,169,225,0.07);border-left:3px solid #36A9E1;border-radius:0 10px 10px 0;padding:12px 16px;">
+                <span style="font-size:0.82rem;color:#c8d4e8;line-height:1.5;">
+                    <strong style="color:#36A9E1;">Bilan :</strong> Compte Candidat structure déjà un socle exploitable (PostgreSQL) — mais son exploitation analytique reste à construire, limitée par la qualité des données et les priorités de stabilisation.
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 7 — SECTION TECHNIQUE (DIVIDER)
+         ════════════════════════════════════════ -->
+    <div class="slide slide-7" data-slide="7">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:480px;height:480px;bottom:-100px;left:-80px;background:#F59E00;opacity:0.12;"></div>
+            <div class="blob" style="width:320px;height:320px;top:-70px;right:-60px;background:#36A9E1;opacity:0.10;"></div>
+        </div>
+        <canvas class="particle-canvas-ambient" style="position:absolute;inset:0;z-index:1;"></canvas>
+        <div class="content" style="text-align:center;max-width:800px;">
+            <div class="reveal" style="font-size:4rem;margin-bottom:1rem;">⚙️</div>
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">03 · Dimensions techniques</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(2rem,4vw,3.2rem);font-weight:700;line-height:1.2;margin-bottom:1.2rem;">
+                Le cycle de vie technique<br>de Compte Candidat
+            </h2>
+            <p class="reveal" style="font-size:0.95rem;color:#c8d4e8;line-height:1.6;max-width:620px;margin:0 auto;">
+                Architecture, environnements, maintenance corrective, sécurité et observabilité — ce que signifie faire vivre une application après son déploiement.
+            </p>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 8 — ARCHITECTURE
+         ════════════════════════════════════════ -->
+    <div class="slide slide-8" data-slide="8">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:380px;height:380px;top:-80px;right:-60px;background:#F59E00;opacity:0.08;"></div>
+            <div class="blob" style="width:260px;height:260px;bottom:-50px;left:-40px;background:#36A9E1;opacity:0.07;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">03 · Architecture & environnements</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.4rem,2.8vw,2.1rem);font-weight:700;margin-bottom:1.4rem;">
+                Une architecture maîtrisée, intégrée dans l'écosystème Agorha
+            </h2>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+                <!-- Archi -->
+                <div class="reveal" style="background:rgba(21,29,52,0.8);border:1px solid rgba(54,169,225,0.2);border-radius:12px;padding:16px;">
+                    <div style="font-size:0.72rem;color:#36A9E1;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:10px;">Architecture applicative</div>
+                    <div style="display:flex;flex-direction:column;gap:6px;">
+                        <div style="background:rgba(54,169,225,0.12);border-radius:8px;padding:8px 12px;font-size:0.8rem;display:flex;align-items:center;gap:8px;"><span>🌐</span><span>Interface DSFR (HTML5/CSS3/JS)</span></div>
+                        <div style="text-align:center;font-size:0.7rem;color:#8899bb;">↕ PHP Symfony (MVC)</div>
+                        <div style="background:rgba(245,158,0,0.1);border-radius:8px;padding:8px 12px;font-size:0.8rem;display:flex;align-items:center;gap:8px;"><span>🗄️</span><span>PostgreSQL (candidatures)</span></div>
+                        <div style="text-align:center;font-size:0.7rem;color:#8899bb;">↕ API REST</div>
+                        <div style="background:rgba(253,248,241,0.06);border-radius:8px;padding:8px 12px;font-size:0.8rem;display:flex;align-items:center;gap:8px;"><span>🔗</span><span>Agorha (back-office RH)</span></div>
+                    </div>
+                </div>
+                <!-- Environnements -->
+                <div class="reveal" style="background:rgba(21,29,52,0.8);border:1px solid rgba(54,169,225,0.2);border-radius:12px;padding:16px;">
+                    <div style="font-size:0.72rem;color:#36A9E1;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:10px;">3 environnements distincts</div>
+                    <div style="display:flex;flex-direction:column;gap:8px;">
+                        <div style="display:flex;align-items:center;gap:10px;">
+                            <div style="width:10px;height:10px;border-radius:50%;background:#36A9E1;flex-shrink:0;"></div>
+                            <div><div style="font-size:0.82rem;font-weight:600;">Dev local — Docker</div><div style="font-size:0.7rem;color:#8899bb;">Tests individuels, reproduction bugs</div></div>
+                        </div>
+                        <div style="height:1px;background:rgba(54,169,225,0.1);"></div>
+                        <div style="display:flex;align-items:center;gap:10px;">
+                            <div style="width:10px;height:10px;border-radius:50%;background:#F59E00;flex-shrink:0;"></div>
+                            <div><div style="font-size:0.82rem;font-weight:600;">Pré-production — branche develop</div><div style="font-size:0.7rem;color:#8899bb;">Recette interne, tests fonctionnels</div></div>
+                        </div>
+                        <div style="height:1px;background:rgba(54,169,225,0.1);"></div>
+                        <div style="display:flex;align-items:center;gap:10px;">
+                            <div style="width:10px;height:10px;border-radius:50%;background:#FDF8F1;flex-shrink:0;"></div>
+                            <div><div style="font-size:0.82rem;font-weight:600;">Production — branche master</div><div style="font-size:0.7rem;color:#8899bb;">Version stable · grand public</div></div>
+                        </div>
+                    </div>
+                    <div style="margin-top:12px;padding:8px 12px;background:rgba(54,169,225,0.08);border-radius:8px;font-size:0.75rem;color:#c8d4e8;">
+                        🔁 Workflow GitLab : branch → MR → revue tech lead → déploiement
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 9 — MAINTENANCE & OBSERVABILITÉ
+         ════════════════════════════════════════ -->
+    <div class="slide slide-9" data-slide="9">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:360px;height:360px;top:-70px;right:-55px;background:#36A9E1;opacity:0.08;"></div>
+            <div class="blob" style="width:250px;height:250px;bottom:-50px;left:-35px;background:#F59E00;opacity:0.07;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">03 · Maintenance en production</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.4rem,2.8vw,2.1rem);font-weight:700;margin-bottom:1.4rem;">
+                La production : un processus continu, pas un état stable
+            </h2>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                <div>
+                    <div class="reveal" style="border-left:3px solid #36A9E1;padding-left:14px;margin-bottom:14px;">
+                        <div style="font-weight:600;font-size:0.88rem;margin-bottom:5px;">🐞 Gestion des retours utilisateurs</div>
+                        <div style="font-size:0.78rem;color:#c8d4e8;line-height:1.5;">Formulaire de contact → canal direct bugfix. Chaque signalement = indicateur de robustesse.</div>
+                    </div>
+                    <div class="reveal" style="border-left:3px solid #36A9E1;padding-left:14px;margin-bottom:14px;">
+                        <div style="font-weight:600;font-size:0.88rem;margin-bottom:5px;">📋 Renforcement de l'observabilité</div>
+                        <div style="font-size:0.78rem;color:#c8d4e8;line-height:1.5;">Ajout de blocs try-catch sur toutes les routes (~1 semaine). Logs exploitables pour diagnostic rapide en production.</div>
+                    </div>
+                    <div class="reveal" style="border-left:3px solid #F59E00;padding-left:14px;">
+                        <div style="font-weight:600;font-size:0.88rem;margin-bottom:5px;">🔒 Audit sécurité post-déploiement</div>
+                        <div style="font-size:0.78rem;color:#c8d4e8;line-height:1.5;">Correction d'endpoints exposés, renforcement vérifications serveur, amélioration messages d'erreur.</div>
+                    </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                    <!-- Métriques clés -->
+                    <div class="reveal" style="background:rgba(54,169,225,0.08);border:1px solid rgba(54,169,225,0.2);border-radius:12px;padding:16px;text-align:center;">
+                        <div style="font-size:2.2rem;font-weight:900;color:#36A9E1;" class="text-glow" data-count="59">0</div>
+                        <div style="font-size:0.7rem;color:#8899bb;margin-bottom:4px;">Score RGAA initial</div>
+                        <div style="display:flex;align-items:center;gap:8px;justify-content:center;margin-top:8px;">
+                            <div class="bar-track" style="width:60%;">
+                                <div class="bar-fill" style="background:linear-gradient(90deg,#36A9E1,#F59E00);" data-width="59"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="reveal" style="background:rgba(245,158,0,0.08);border:1px solid rgba(245,158,0,0.2);border-radius:12px;padding:16px;text-align:center;">
+                        <div style="font-size:2.2rem;font-weight:900;color:#F59E00;" class="amber-glow" data-count="79">0</div>
+                        <div style="font-size:0.7rem;color:#8899bb;margin-bottom:4px;">Score RGAA actuel</div>
+                        <div style="display:flex;align-items:center;gap:8px;justify-content:center;margin-top:8px;">
+                            <div class="bar-track" style="width:60%;">
+                                <div class="bar-fill" style="background:linear-gradient(90deg,#F59E00,#36A9E1);" data-width="79"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="reveal" style="background:rgba(253,248,241,0.05);border:1px solid rgba(253,248,241,0.1);border-radius:10px;padding:12px 16px;text-align:center;">
+                        <div style="font-size:0.75rem;color:#8899bb;">📈 +20 pts d'accessibilité</div>
+                        <div style="font-size:0.72rem;color:#8899bb;margin-top:3px;">Corrections continues via audits RGAA</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 10 — FRANCECONNECT V1→V2
+         ════════════════════════════════════════ -->
+    <div class="slide slide-10" data-slide="10">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:400px;height:400px;top:-90px;left:-70px;background:#F59E00;opacity:0.09;"></div>
+            <div class="blob" style="width:280px;height:280px;bottom:-60px;right:-50px;background:#36A9E1;opacity:0.08;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">03 · Sécurité & évolution continue</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.4rem,2.8vw,2.1rem);font-weight:700;margin-bottom:1.4rem;">
+                FranceConnect V1 → V2 : l'exemple de la maintenance évolutive
+            </h2>
+            <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:18px;align-items:start;">
+                <div>
+                    <!-- Timeline FC -->
+                    <div style="position:relative;padding-left:40px;">
+                        <div class="timeline-line"></div>
+                        <div class="reveal" style="display:flex;align-items:flex-start;gap:12px;margin-bottom:20px;">
+                            <div class="timeline-dot"></div>
+                            <div style="background:rgba(54,169,225,0.08);border:1px solid rgba(54,169,225,0.2);border-radius:10px;padding:12px;flex:1;">
+                                <div style="font-weight:600;font-size:0.85rem;color:#36A9E1;margin-bottom:4px;">Phase MVP — Mise en prod. juillet 2025</div>
+                                <div style="font-size:0.78rem;color:#c8d4e8;">FranceConnect reporté pour concentrer les ressources sur le déploiement du produit minimum.</div>
+                            </div>
+                        </div>
+                        <div class="reveal" style="display:flex;align-items:flex-start;gap:12px;margin-bottom:20px;">
+                            <div class="timeline-dot" style="background:#F59E00;box-shadow:0 0 10px rgba(245,158,0,0.6);"></div>
+                            <div style="background:rgba(245,158,0,0.08);border:1px solid rgba(245,158,0,0.2);border-radius:10px;padding:12px;flex:1;">
+                                <div style="font-weight:600;font-size:0.85rem;color:#F59E00;margin-bottom:4px;">Intégration FC V1 — OAuth 2.0</div>
+                                <div style="font-size:0.78rem;color:#c8d4e8;">Flux de redirection, jetons d'accès JWT, session sécurisée Symfony. Parcours utilisateur complet validé.</div>
+                            </div>
+                        </div>
+                        <div class="reveal" style="display:flex;align-items:flex-start;gap:12px;">
+                            <div class="timeline-dot" style="background:#FDF8F1;box-shadow:0 0 10px rgba(253,248,241,0.5);"></div>
+                            <div style="background:rgba(253,248,241,0.07);border:1px solid rgba(253,248,241,0.18);border-radius:10px;padding:12px;flex:1;">
+                                <div style="font-weight:600;font-size:0.85rem;color:#FDF8F1;margin-bottom:4px;">Migration FC V2 — OpenID Connect / eIDAS</div>
+                                <div style="font-size:0.78rem;color:#c8d4e8;">Conformité protocoles européens renforcés. Version désormais déployée en production.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                    <div style="font-size:0.72rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px;">3 enseignements clés</div>
+                    <div class="reveal" style="background:rgba(54,169,225,0.08);border:1px solid rgba(54,169,225,0.2);border-radius:10px;padding:12px;display:flex;gap:10px;">
+                        <div style="color:#36A9E1;font-size:1.1rem;flex-shrink:0;">🔗</div>
+                        <div><div style="font-weight:600;font-size:0.82rem;">Dépendance aux tiers</div><div style="font-size:0.75rem;color:#c8d4e8;">Une app doit s'adapter aux standards externes qui évoluent.</div></div>
+                    </div>
+                    <div class="reveal" style="background:rgba(245,158,0,0.08);border:1px solid rgba(245,158,0,0.2);border-radius:10px;padding:12px;display:flex;gap:10px;">
+                        <div style="color:#F59E00;font-size:1.1rem;flex-shrink:0;">🏗️</div>
+                        <div><div style="font-weight:600;font-size:0.82rem;">Maintenance structurelle</div><div style="font-size:0.75rem;color:#c8d4e8;">La maintenance évolutive touche les composants les plus profonds.</div></div>
+                    </div>
+                    <div class="reveal" style="background:rgba(253,248,241,0.06);border:1px solid rgba(253,248,241,0.14);border-radius:10px;padding:12px;display:flex;gap:10px;">
+                        <div style="color:#FDF8F1;font-size:1.1rem;flex-shrink:0;">📈</div>
+                        <div><div style="font-weight:600;font-size:0.82rem;">Maturation technique</div><div style="font-size:0.75rem;color:#c8d4e8;">Reporter peut permettre d'intégrer une version plus robuste.</div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 11 — SECTION HUMAINE & MANAGÉRIALE
+         ════════════════════════════════════════ -->
+    <div class="slide slide-11" data-slide="11">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:460px;height:460px;top:-90px;right:-70px;background:#36A9E1;opacity:0.11;"></div>
+            <div class="blob" style="width:300px;height:300px;bottom:-60px;left:-50px;background:#F59E00;opacity:0.09;"></div>
+        </div>
+        <canvas class="particle-canvas-ambient" style="position:absolute;inset:0;z-index:1;"></canvas>
+        <div class="content" style="text-align:center;max-width:800px;">
+            <div class="reveal" style="font-size:4rem;margin-bottom:1rem;">🤝</div>
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">04 · Dimensions humaines & managériales</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(2rem,4vw,3.2rem);font-weight:700;line-height:1.2;margin-bottom:1.2rem;">
+                Gouvernance, agilité et capitalisation<br>institutionnelle
+            </h2>
+            <p class="reveal" style="font-size:0.95rem;color:#c8d4e8;line-height:1.6;max-width:620px;margin:0 auto;">
+                Le cycle de vie en production ne repose pas uniquement sur des choix techniques. Il dépend d'une organisation collective, de modes de coordination et d'arbitrages continus.
+            </p>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 12 — GOUVERNANCE TRIPARTITE
+         ════════════════════════════════════════ -->
+    <div class="slide slide-12" data-slide="12">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:360px;height:360px;top:-70px;right:-55px;background:#36A9E1;opacity:0.08;"></div>
+            <div class="blob" style="width:240px;height:240px;bottom:-50px;left:-35px;background:#F59E00;opacity:0.07;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">04 · Gouvernance</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.4rem,2.8vw,2.1rem);font-weight:700;margin-bottom:1.4rem;">
+                Une organisation tripartite qui se maintient en production
+            </h2>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px;">
+                <div class="reveal" style="background:rgba(54,169,225,0.08);border:1px solid rgba(54,169,225,0.25);border-radius:12px;padding:16px;text-align:center;">
+                    <div style="font-size:1.8rem;margin-bottom:8px;">📋</div>
+                    <div style="font-weight:700;color:#36A9E1;font-size:0.9rem;margin-bottom:6px;">MOA</div>
+                    <div style="font-size:0.75rem;color:#c8d4e8;line-height:1.4;">BRCE + CRJ — Besoins métier, validation des évolutions, priorisation des arbitrages.</div>
+                </div>
+                <div class="reveal" style="background:rgba(245,158,0,0.08);border:1px solid rgba(245,158,0,0.25);border-radius:12px;padding:16px;text-align:center;">
+                    <div style="font-size:1.8rem;margin-bottom:8px;">🔀</div>
+                    <div style="font-weight:700;color:#F59E00;font-size:0.9rem;margin-bottom:6px;">AMOA</div>
+                    <div style="font-size:0.75rem;color:#c8d4e8;line-height:1.4;">MSIA — Traduction métier → spécifications, cohérence avec Agorha, interface besoins/technique.</div>
+                </div>
+                <div class="reveal" style="background:rgba(253,248,241,0.06);border:1px solid rgba(253,248,241,0.15);border-radius:12px;padding:16px;text-align:center;">
+                    <div style="font-size:1.8rem;margin-bottom:8px;">💻</div>
+                    <div style="font-weight:700;color:#FDF8F1;font-size:0.9rem;margin-bottom:6px;">MOE</div>
+                    <div style="font-size:0.75rem;color:#c8d4e8;line-height:1.4;">Équipe web 2SIRHGN — Développement, corrections, MCO, sécurisation et évolutions techniques.</div>
+                </div>
+            </div>
+            <!-- Tension autonomie / hiérarchie -->
+            <div class="reveal" style="background:rgba(21,29,52,0.9);border:1px solid rgba(54,169,225,0.2);border-radius:12px;padding:14px 18px;display:flex;gap:20px;align-items:center;">
+                <div style="flex:1;border-right:1px solid rgba(54,169,225,0.15);padding-right:18px;">
+                    <div style="font-size:0.72rem;color:#36A9E1;text-transform:uppercase;margin-bottom:6px;">🔧 Autonomie technique (équipe)</div>
+                    <div style="font-size:0.78rem;color:#c8d4e8;">Corrections, ergonomie, logging → décisions opérationnelles directes par les développeurs.</div>
+                </div>
+                <div style="flex:1;padding-left:4px;">
+                    <div style="font-size:0.72rem;color:#F59E00;text-transform:uppercase;margin-bottom:6px;">🏛️ Décisions hiérarchiques</div>
+                    <div style="font-size:0.78rem;color:#c8d4e8;">FranceConnect, clés d'accès officielles → escalade vers niveau hiérarchique supérieur imposée par le contexte institutionnel.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 13 — AGILITÉ EN PRODUCTION & REX
+         ════════════════════════════════════════ -->
+    <div class="slide slide-13" data-slide="13">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:380px;height:380px;top:-80px;left:-60px;background:#36A9E1;opacity:0.08;"></div>
+            <div class="blob" style="width:260px;height:260px;bottom:-50px;right:-40px;background:#F59E00;opacity:0.07;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">04 · Agilité & REX</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.4rem,2.8vw,2.1rem);font-weight:700;margin-bottom:1.4rem;">
+                L'agilité repositionnée : de la livraison à la continuité
+            </h2>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+                <!-- Agilité -->
+                <div>
+                    <div class="reveal" style="background:rgba(54,169,225,0.07);border:1px solid rgba(54,169,225,0.18);border-radius:12px;padding:16px;margin-bottom:12px;">
+                        <div style="font-size:0.72rem;color:#36A9E1;text-transform:uppercase;margin-bottom:8px;">Avant la mise en prod.</div>
+                        <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;font-size:0.8rem;color:#c8d4e8;">
+                            <li>✅ Sprints de 2 sem. → livraisons de blocs fonctionnels</li>
+                            <li>✅ Démos fréquentes au métier</li>
+                            <li>✅ Objectifs : construire le produit</li>
+                        </ul>
+                    </div>
+                    <div class="reveal" style="background:rgba(245,158,0,0.07);border:1px solid rgba(245,158,0,0.18);border-radius:12px;padding:16px;">
+                        <div style="font-size:0.72rem;color:#F59E00;text-transform:uppercase;margin-bottom:8px;">Après la mise en prod.</div>
+                        <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;font-size:0.8rem;color:#c8d4e8;">
+                            <li>🔄 Sprints maintenus · intensité réduite</li>
+                            <li>🎯 Focus : correctifs + ajustements ciblés</li>
+                            <li>📉 Démos moins fréquentes (produit en service)</li>
+                            <li>✨ Objectif : continuité de service & qualité</li>
+                        </ul>
+                    </div>
+                </div>
+                <!-- REX -->
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                    <div style="font-size:0.72rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px;">Retour d'expérience institutionnel</div>
+                    <div class="reveal" style="background:rgba(54,169,225,0.07);border:1px solid rgba(54,169,225,0.18);border-radius:10px;padding:12px;display:flex;gap:10px;align-items:flex-start;">
+                        <span style="color:#36A9E1;">📚</span>
+                        <div style="font-size:0.78rem;color:#c8d4e8;line-height:1.4;">Confluence + Jira → base de traçabilité des incidents et décisions pour les projets futurs de l'ANFSI.</div>
+                    </div>
+                    <div class="reveal" style="background:rgba(245,158,0,0.07);border:1px solid rgba(245,158,0,0.18);border-radius:10px;padding:12px;display:flex;gap:10px;align-items:flex-start;">
+                        <span style="color:#F59E00;">🔄</span>
+                        <div style="font-size:0.78rem;color:#c8d4e8;line-height:1.4;">Intégration FranceConnect, gestion logs, gouvernance tripartite → bonnes pratiques transférables.</div>
+                    </div>
+                    <div class="reveal" style="background:rgba(253,248,241,0.05);border:1px solid rgba(253,248,241,0.12);border-radius:10px;padding:12px;display:flex;gap:10px;align-items:flex-start;">
+                        <span style="color:#FDF8F1;">👥</span>
+                        <div style="font-size:0.78rem;color:#c8d4e8;line-height:1.4;">Vie d'équipe, revues de code, entraide → montée en compétences collective et culture rigoureuse.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 14 — BILAN & LIMITES
+         ════════════════════════════════════════ -->
+    <div class="slide slide-14" data-slide="14">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:420px;height:420px;top:-90px;right:-70px;background:#36A9E1;opacity:0.09;"></div>
+            <div class="blob" style="width:280px;height:280px;bottom:-60px;left:-50px;background:#F59E00;opacity:0.08;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">05 · Bilan</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.4rem,2.8vw,2.1rem);font-weight:700;margin-bottom:1.4rem;">
+                Ce que montre le cas Compte Candidat
+            </h2>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+                <!-- Apports -->
+                <div>
+                    <div style="font-size:0.72rem;color:#36A9E1;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:10px;">✅ Apports démontrés</div>
+                    <div class="reveal" style="display:flex;flex-direction:column;gap:8px;">
+                        <div style="border-left:3px solid #36A9E1;padding-left:12px;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">Organisation technique maîtrisée (3 envs, GitLab workflow, sprints ajustés)</div>
+                        <div style="border-left:3px solid #36A9E1;padding-left:12px;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">Sécurisation continue + accessibilité 59→79 RGAA</div>
+                        <div style="border-left:3px solid #36A9E1;padding-left:12px;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">Gouvernance claire et circuits de décision adaptés</div>
+                        <div style="border-left:3px solid #F59E00;padding-left:12px;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">Données de candidature = socle technique exploitable (structure PostgreSQL)</div>
+                    </div>
+                </div>
+                <!-- Limites -->
+                <div>
+                    <div style="font-size:0.72rem;color:#F59E00;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:10px;">⚠️ Limites identifiées</div>
+                    <div class="reveal" style="display:flex;flex-direction:column;gap:8px;">
+                        <div style="border-left:3px solid #F59E00;padding-left:12px;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">Cas unique, contexte institutionnel particulier → prudence dans la généralisation</div>
+                        <div style="border-left:3px solid #F59E00;padding-left:12px;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">Moment précis : audits sécurité & accessibilité encore en déploiement</div>
+                        <div style="border-left:3px solid #F59E00;padding-left:12px;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">Usage analytique des données : majoritairement descriptif, pas encore aide à la décision avancée</div>
+                        <div style="border-left:3px solid rgba(245,158,0,0.4);padding-left:12px;font-size:0.8rem;color:#8899bb;line-height:1.4;">Analyse IA/scoring en recrutement : restée théorique et prospective</div>
+                    </div>
+                </div>
+            </div>
+            <!-- Réponse synthétique -->
+            <div class="reveal" style="margin-top:14px;background:rgba(54,169,225,0.07);border:1px solid rgba(54,169,225,0.2);border-radius:10px;padding:12px 16px;">
+                <span style="font-size:0.82rem;color:#c8d4e8;line-height:1.5;">
+                    <strong style="color:#36A9E1;">Réponse à la problématique :</strong> il est possible de piloter le cycle de vie en production via organisation technique + gouvernance claire, mais l'exploitation des données vers une aide à la décision avancée nécessite qualité des données, culture organisationnelle et cadre éthique/juridique robustes.
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 15 — PERSPECTIVES & PROJET PROFESSIONNEL
+         ════════════════════════════════════════ -->
+    <div class="slide slide-15" data-slide="15">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:500px;height:500px;top:-100px;right:-80px;background:#36A9E1;opacity:0.11;"></div>
+            <div class="blob" style="width:320px;height:320px;bottom:-70px;left:-60px;background:#F59E00;opacity:0.10;"></div>
+            <div class="blob" style="width:200px;height:200px;top:35%;left:18%;background:#FDF8F1;opacity:0.04;"></div>
+        </div>
+        <div class="content">
+            <div class="reveal" style="margin-bottom:1rem;"><span class="section-pill">05 · Perspectives & projet professionnel</span></div>
+            <h2 class="font-display reveal" style="font-size:clamp(1.4rem,2.8vw,2.1rem);font-weight:700;margin-bottom:1.4rem;">
+                Ce que je retiens et où je veux aller
+            </h2>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+                <div>
+                    <div style="font-size:0.72rem;color:#36A9E1;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:10px;">🚀 Pistes d'évolution du projet</div>
+                    <div class="reveal" style="display:flex;flex-direction:column;gap:8px;">
+                        <div style="display:flex;gap:10px;align-items:flex-start;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">
+                            <span style="color:#36A9E1;flex-shrink:0;">1.</span>
+                            Structurer des indicateurs fiables co-construits avec les RH (flux, délais, abandons de parcours)
+                        </div>
+                        <div style="display:flex;gap:10px;align-items:flex-start;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">
+                            <span style="color:#36A9E1;flex-shrink:0;">2.</span>
+                            Pérenniser sécurisation, accessibilité et observabilité comme composantes permanentes
+                        </div>
+                        <div style="display:flex;gap:10px;align-items:flex-start;font-size:0.8rem;color:#c8d4e8;line-height:1.4;">
+                            <span style="color:#F59E00;flex-shrink:0;">3.</span>
+                            IA conditionnelle : transparence, explicabilité, contrôle humain conforme CNIL/RGPD
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <div style="font-size:0.72rem;color:#F59E00;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:10px;">👤 Compétences développées & axes de progression</div>
+                    <div class="reveal" style="display:flex;flex-direction:column;gap:8px;">
+                        <div style="background:rgba(245,158,0,0.08);border-radius:8px;padding:10px 12px;font-size:0.78rem;color:#c8d4e8;line-height:1.4;">
+                            <strong style="color:#F59E00;">Techniques :</strong> full-stack Symfony/PostgreSQL, sécurité applicative, accessibilité RGAA, gestion d'environnements, protocoles d'authentification.
+                        </div>
+                        <div style="background:rgba(253,248,241,0.06);border-radius:8px;padding:10px 12px;font-size:0.78rem;color:#c8d4e8;line-height:1.4;">
+                            <strong style="color:#FDF8F1;">Transverses :</strong> agilité post-production, coordination hiérarchique, documentation technique, prise de recul institutionnel.
+                        </div>
+                        <div style="background:rgba(54,169,225,0.08);border-radius:8px;padding:10px 12px;font-size:0.78rem;color:#c8d4e8;line-height:1.4;">
+                            <strong style="color:#36A9E1;">Projet professionnel :</strong> architecture logicielle, sécurité, pilotage produit et feuille de route. <em>Faire vivre un service, pas seulement le construire.</em>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════════════════════════════════════════
+         SLIDE 16 — MERCI / QUESTIONS
+         ════════════════════════════════════════ -->
+    <div class="slide slide-16" data-slide="16">
+        <div class="gradient-mesh">
+            <div class="blob" style="width:560px;height:560px;top:-120px;right:-100px;background:#36A9E1;opacity:0.13;"></div>
+            <div class="blob" style="width:380px;height:380px;bottom:-90px;left:-80px;background:#F59E00;opacity:0.12;"></div>
+            <div class="blob" style="width:240px;height:240px;top:35%;left:10%;background:#FDF8F1;opacity:0.05;"></div>
+        </div>
+        <canvas class="particle-canvas" style="position:absolute;inset:0;z-index:1;"></canvas>
+        <div class="content" style="text-align:center;max-width:820px;">
+            <div class="reveal" style="font-size:3.5rem;margin-bottom:1rem;animation: float 3s ease-in-out infinite;">🎓</div>
+            <h1 class="font-display reveal" style="font-size:clamp(2.4rem,5vw,4rem);font-weight:900;margin-bottom:1rem;background:linear-gradient(135deg,#36A9E1,#FDF8F1,#F59E00);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;">
+                Merci pour votre attention
+            </h1>
+            <p class="reveal" style="font-size:clamp(0.9rem,1.5vw,1.2rem);color:#8899bb;letter-spacing:0.12em;text-transform:uppercase;margin-bottom:2rem;">
+                Questions & échanges — 10 à 15 minutes
+            </p>
+            <div class="reveal" style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;margin-bottom:2rem;">
+                <div style="background:rgba(54,169,225,0.1);border:1px solid rgba(54,169,225,0.25);border-radius:12px;padding:14px 20px;">
+                    <div style="font-size:0.7rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px;">Étudiant</div>
+                    <div style="font-weight:600;">EDIKEU Yann</div>
+                    <div style="font-size:0.75rem;color:#8899bb;">Ingénieur ESIEA 2026</div>
+                </div>
+                <div style="background:rgba(245,158,0,0.1);border:1px solid rgba(245,158,0,0.25);border-radius:12px;padding:14px 20px;">
+                    <div style="font-size:0.7rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px;">Structure</div>
+                    <div style="font-weight:600;">ANFSI · 2SIRHGN</div>
+                    <div style="font-size:0.75rem;color:#8899bb;">Ministère de l'Intérieur</div>
+                </div>
+                <div style="background:rgba(253,248,241,0.06);border:1px solid rgba(253,248,241,0.15);border-radius:12px;padding:14px 20px;">
+                    <div style="font-size:0.7rem;color:#8899bb;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px;">Période</div>
+                    <div style="font-weight:600;">25 mars – 26 août 2026</div>
+                    <div style="font-size:0.75rem;color:#8899bb;">Mission de fin d'études 5A</div>
+                </div>
+            </div>
+            <!-- Récap problématique -->
+            <div class="reveal" style="background:rgba(54,169,225,0.06);border:1px solid rgba(54,169,225,0.2);border-radius:14px;padding:16px 24px;max-width:650px;margin:0 auto;">
+                <p style="font-size:0.78rem;color:#c8d4e8;font-style:italic;line-height:1.6;">
+                    « La production ne marque pas la fin du travail d'ingénierie — elle en est l'étape la plus exigeante. »
+                </p>
+            </div>
+        </div>
+    </div>
+
+</div><!-- /deck -->
+
+<!-- NAVIGATION -->
+<div class="nav-controls">
+    <button class="nav-btn" onclick="changeSlide(-1)">&#8249;</button>
+    <div class="slide-dots" id="dots"></div>
+    <button class="nav-btn" onclick="changeSlide(1)">&#8250;</button>
+    <span class="slide-counter" id="counter">1 / 16</span>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════
+   DECK NAVIGATION
+   ═══════════════════════════════════════════ */
+let current = 1;
+const total = document.querySelectorAll('.slide').length;
+const dotsContainer = document.getElementById('dots');
+const counter = document.getElementById('counter');
+for (let i = 1; i <= total; i++) {
+    const dot = document.createElement('div');
+    dot.className = 'dot' + (i === 1 ? ' active' : '');
+    dot.onclick = () => goToSlide(i);
+    dotsContainer.appendChild(dot);
+}
+function goToSlide(n) {
+    const prev = document.querySelector('.slide.active');
+    const next = document.querySelector(`.slide[data-slide="${n}"]`);
+    if (prev) prev.classList.remove('active');
+    if (next) { next.classList.add('active'); animateSlide(next); }
+    current = n; updateNav();
+}
+function changeSlide(dir) { let n = current + dir; if (n < 1) n = total; if (n > total) n = 1; goToSlide(n); }
+function updateNav() {
+    document.querySelectorAll('.dot').forEach((d, i) => d.classList.toggle('active', i + 1 === current));
+    counter.textContent = current + ' / ' + total;
+}
+document.addEventListener('keydown', (e) => {
+    // Les télécommandes utilisent souvent PageDown / PageUp
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); changeSlide(1); }
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); changeSlide(-1); }
+});
+
+// Support du clic global (pour les télécommandes simulant un clic souris)
+document.addEventListener('click', (e) => {
+    // Ignorer les clics sur les boutons de navigation ou le timer
+    if (e.target.closest('.nav-controls') || e.target.closest('#timer-display')) return;
+    
+    // Clic sur le tiers gauche de l'écran = retour, sinon = avance
+    if (e.clientX < window.innerWidth / 3) {
+        changeSlide(-1);
+    } else {
+        changeSlide(1);
+    }
+});
+
+// Empêcher le menu contextuel et utiliser le clic droit pour reculer (optionnel pour certaines télécommandes)
+document.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('.nav-controls') || e.target.closest('#timer-display')) return;
+    e.preventDefault();
+    changeSlide(-1);
+});
+let touchStartX = 0;
+document.addEventListener('touchstart', (e) => { touchStartX = e.touches[0].clientX; });
+document.addEventListener('touchend', (e) => { const diff = touchStartX - e.changedTouches[0].clientX; if (Math.abs(diff) > 50) changeSlide(diff > 0 ? 1 : -1); });
+
+/* ═══════════════════════════════════════════
+   REVEAL ANIMATIONS
+   ═══════════════════════════════════════════ */
+function animateSlide(slide) {
+    slide.querySelectorAll('.reveal').forEach((el, i) => {
+        el.style.transition = 'none';
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(18px)';
+        el.offsetHeight;
+        const delay = i * 0.07;
+        el.style.transition = `opacity 0.32s ease ${delay}s, transform 0.32s ease ${delay}s`;
+        el.style.opacity = '1';
+        el.style.transform = 'translateY(0)';
+    });
+    animateSlideEffects(slide);
+}
+
+function animateSlideEffects(slide) {
+    /* Counter */
+    slide.querySelectorAll('[data-count]:not(.counted)').forEach(el => {
+        el.classList.add('counted');
+        const target = parseInt(el.dataset.count);
+        let cur = 0; const step = target / 40;
+        const timer = setInterval(() => { cur += step; if (cur >= target) { cur = target; clearInterval(timer); } el.textContent = Math.round(cur); }, 25);
+    });
+    /* Bar fill */
+    slide.querySelectorAll('.bar-fill:not(.fill-init)').forEach((bar, i) => {
+        bar.classList.add('fill-init');
+        bar.style.width = '0%';
+        bar.style.transition = `width 0.7s ease ${i * 0.15}s`;
+        bar.offsetHeight;
+        bar.style.width = bar.dataset.width + '%';
+    });
+}
+
+/* ═══════════════════════════════════════════
+   MOUSE SPOTLIGHT
+   ═══════════════════════════════════════════ */
+document.addEventListener('mousemove', (e) => {
+    const s = document.querySelector('.mouse-spotlight');
+    if (s) s.style.background = `radial-gradient(600px circle at ${e.clientX}px ${e.clientY}px, rgba(54,169,225,0.05), transparent 40%)`;
+});
+
+/* ═══════════════════════════════════════════
+   PARALLAX DECO
+   ═══════════════════════════════════════════ */
+(function() {
+    let mx = window.innerWidth/2, my = window.innerHeight/2;
+    const cx = window.innerWidth/2, cy = window.innerHeight/2;
+    document.addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; });
+    (function tick() {
+        const ox = (mx - cx)/cx, oy = (my - cy)/cy;
+        document.querySelectorAll('.deco-shape').forEach(s => {
+            const sp = parseFloat(s.dataset.speed) || 0.03;
+            s.style.transform = `translate(${ox*sp*100}px,${oy*sp*100}px)`;
+        });
+        requestAnimationFrame(tick);
+    })();
+})();
+
+/* ═══════════════════════════════════════════
+   PARTICLE CANVAS
+   ═══════════════════════════════════════════ */
+window.initParticles = function(canvas, options) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    canvas.width = canvas.offsetWidth; canvas.height = canvas.offsetHeight;
+    const interactive = options.interactive !== false;
+    const count = options.count || (interactive ? 55 : 18);
+    let mx = -1000, my = -1000;
+    const particles = Array.from({ length: count }, () => ({
+        x: Math.random()*canvas.width, y: Math.random()*canvas.height,
+        vx: (Math.random()-0.5)*0.3, vy: (Math.random()-0.5)*0.3,
+        size: Math.random()*2.2+0.7, alpha: Math.random()*0.3+0.08
+    }));
+    if (interactive) {
+        canvas.addEventListener('mousemove', e => { const r = canvas.getBoundingClientRect(); mx = e.clientX-r.left; my = e.clientY-r.top; });
+        canvas.addEventListener('mouseleave', () => { mx = -1000; my = -1000; });
+    }
+    (function animate() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particles.forEach(p => {
+            if (interactive) { const dx = p.x-mx, dy = p.y-my, d = Math.sqrt(dx*dx+dy*dy); if (d < 120) { const f = (120-d)/120*2; p.vx += (dx/d)*f*0.1; p.vy += (dy/d)*f*0.1; } }
+            p.vx *= 0.98; p.vy *= 0.98; p.x += p.vx; p.y += p.vy;
+            if (p.x < 0) p.x = canvas.width; if (p.x > canvas.width) p.x = 0;
+            if (p.y < 0) p.y = canvas.height; if (p.y > canvas.height) p.y = 0;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+            ctx.fillStyle = `rgba(54,169,225,${p.alpha})`; ctx.fill();
+        });
+        requestAnimationFrame(animate);
+    })();
+};
+document.querySelectorAll('.particle-canvas').forEach(c => window.initParticles(c, { interactive: true, count: 55 }));
+document.querySelectorAll('.particle-canvas-ambient').forEach(c => window.initParticles(c, { interactive: false, count: 18 }));
+
+/* ═══════════════════════════════════════════
+   TIMER 25 MIN
+   ═══════════════════════════════════════════ */
+let timerSeconds = 25 * 60;
+let timerInterval = null;
+let timerRunning = false;
+const timerDisplay = document.getElementById('timer-display');
+const timerText = document.getElementById('timer-text');
+function formatTime(s) { const m = Math.floor(s/60); const sec = s%60; return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`; }
+function updateTimerDisplay() {
+    timerText.textContent = formatTime(timerSeconds);
+    timerDisplay.className = 'timer-reset';
+    if (timerSeconds <= 300) timerDisplay.classList.add('warning');
+    if (timerSeconds <= 60) timerDisplay.classList.add('critical');
+    timerDisplay.style.cssText = '';
+    if (timerSeconds <= 60) {
+        timerDisplay.style.cssText = 'position:fixed;top:18px;right:24px;z-index:200;background:rgba(21,29,52,0.85);backdrop-filter:blur(12px);border:1px solid rgba(255,107,107,0.4);border-radius:10px;padding:6px 14px;font-size:0.82rem;color:#ff6b6b;font-family:DM Sans,sans-serif;display:flex;align-items:center;gap:8px;cursor:pointer;animation:pulse-border 1s infinite;';
+    } else if (timerSeconds <= 300) {
+        timerDisplay.style.cssText = 'position:fixed;top:18px;right:24px;z-index:200;background:rgba(21,29,52,0.85);backdrop-filter:blur(12px);border:1px solid rgba(245,158,0,0.4);border-radius:10px;padding:6px 14px;font-size:0.82rem;color:#F59E00;font-family:DM Sans,sans-serif;display:flex;align-items:center;gap:8px;cursor:pointer;';
+    }
+}
+function toggleTimer() {
+    if (!timerRunning) {
+        timerInterval = setInterval(() => { if (timerSeconds > 0) { timerSeconds--; updateTimerDisplay(); } else { clearInterval(timerInterval); timerRunning = false; timerText.textContent = '00:00 ⏰'; } }, 1000);
+        timerRunning = true;
+        timerDisplay.querySelector('span:last-child').textContent = '⏸';
+    } else {
+        clearInterval(timerInterval); timerRunning = false;
+        timerDisplay.querySelector('span:last-child').textContent = '▶';
+    }
+}
+
+/* Animate first slide */
+try { animateSlide(document.querySelector('.slide.active')); } catch(e) {}
+</script>
+</body>
+</html>
